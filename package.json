@@ -1,0 +1,19 @@
+{
+  "name": "@cortex/miniapp-cli-sdk",
+  "version": "0.3.0",
+  "description": "Connect a standalone desktop Mini App directly to a locally installed agent CLI without Cortex.",
+  "keywords": ["miniapp", "codex", "claude", "cli", "sdk", "electron", "tauri"],
+  "license": "MIT",
+  "type": "module",
+  "main": "index.mjs",
+  "types": "index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "import": "./index.mjs" },
+    "./browser": { "types": "./browser.d.ts", "import": "./browser.mjs" },
+    "./sidecar": "./sidecar.mjs"
+  },
+  "bin": { "miniapp-cli-sidecar": "./sidecar.mjs" },
+  "files": ["index.mjs", "index.d.ts", "provider-adapters.mjs", "browser.mjs", "browser.d.ts", "sidecar.mjs", "README.md", "docs.html", "LICENSE"],
+  "engines": { "node": ">=20" },
+  "sideEffects": false
+}
