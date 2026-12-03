@@ -1,8 +1,8 @@
 {
   "name": "@cortex/miniapp-cli-sdk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Connect a standalone desktop Mini App directly to a locally installed agent CLI without Cortex.",
-  "keywords": ["miniapp", "codex", "claude", "cli", "sdk", "electron", "tauri"],
+  "keywords": ["miniapp", "codex", "claude", "muse", "antigravity", "grok", "kimi", "cli", "sdk", "electron", "tauri"],
   "license": "MIT",
   "type": "module",
   "main": "index.mjs",

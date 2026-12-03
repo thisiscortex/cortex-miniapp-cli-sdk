@@ -3,13 +3,17 @@
 Open `docs.html` for the self-contained developer and coding-agent reference.
 
 Standalone Mini Apps can call a locally installed agent CLI without launching
-or authenticating through Cortex. Version **0.3.0** provides one normalized
-contract for Codex and Claude.
+or authenticating through Cortex. Version **0.4.0** provides one normalized
+contract for every Cortex CLI provider except Local LLM.
 
 | Provider | Native stream | Qualified authority | Ephemeral provider session |
 | --- | --- | --- | --- |
 | `codex` | `codex exec --json` | read-only, workspace-write | yes |
 | `claude` | Claude `stream-json` | restricted read-only, file-edit workspace-write | yes |
+| `meta` | Muse Code `exec --json` | read-only | yes |
+| `antigravity` | `agy` `stream-json` | read-only Plan + terminal sandbox | no; persistent by default |
+| `grok` | Grok `streaming-json` | strict read-only, strict file-edit workspace-write | no; persistent by default |
+| `kimi` | Kimi print `stream-json` | read-only Plan | no; persistent by default |
 
 `listCliProviders()` returns this static capability catalog without launching a
 CLI. `agent.status()` resolves the chosen executable and reports its real
@@ -41,7 +45,7 @@ console.log(agent.session()); // provider-owned ID for app persistence
 
 The SDK resolves the user's existing provider executable and uses that CLI's own
 login. It does not need Cortex, a Cortex token, or the Cortex App SDK. Prompts
-go through stdin/NDJSON, never argv. The default is `read-only`; adapters disable
+go through stdin/NDJSON or an owner-only temporary prompt file, never argv. The default is `read-only`; adapters disable
 or narrow custom tools, MCPs, memory and imported compatibility configuration
 where the provider exposes such controls. It launches with no shell, bounds
 prompt/output/event sizes, normalizes events, redacts errors, refuses
@@ -49,26 +53,29 @@ danger-full-access, permits one owned run at a time, and Stop terminates the
 process group.
 
 `workspace-write` is native authority. Each qualified adapter fixes its own
-bounded policy: Codex sandbox review or Claude restricted file-edit tools. A Mini App
+bounded policy: Codex sandbox review, Claude restricted file-edit tools, or
+Grok's strict sandbox with an explicit file-edit toolset. Muse Code,
+Antigravity and Kimi fail closed if `workspace-write` is requested. A Mini App
 should expose write authority only after its own explicit OS-native disclosure
 and bind the decision to the exact app revision/cwd. Never accept provider,
 `cwd`, executable, argv, environment, or sandbox from renderer/model output.
 
-Sessions remain ephemeral by default. `persistSession:true` omits Codex
-`--ephemeral` / Claude `--no-session-persistence`, remembers the provider ID
-from the first turn, and automatically resumes that same ID on later `run()`
-calls. Save `result.sessionId` in app-owned native storage and pass it back as
-process-side `sessionId` after relaunch. The renderer can observe an ID returned
-by the provider but cannot choose which session is resumed.
+Codex, Claude and Muse Code sessions remain ephemeral by default.
+`persistSession:true` omits the provider's no-session flag, remembers the
+provider ID from the first turn, and automatically resumes that same ID on
+later `run()` calls. Antigravity, Grok and Kimi do not expose a qualified
+no-session mode, so they default to persistent and reject `ephemeral:true` or
+`persistSession:false`. Save `result.sessionId` in app-owned native storage and
+pass it back as process-side `sessionId` after relaunch. The renderer can
+observe an ID returned by the provider but cannot choose which session is resumed.
 
-Persistent turns use the provider's ordinary `~/.codex/sessions` or
-`~/.claude/projects` transcript. Cortex already indexes those stores, so the
-chat appears in Cortex under the same provider and cwd and can be continued
-there without importing or copying history. The SDK calls no Cortex API and
-writes no Cortex session state. If a running Cortex process is only keeping the
-same Codex thread warm, the SDK uses its owner-only local writer-lock protocol
-to request an idle handoff before resume; Cortex remains optional.
-`ephemeral:true` remains the inverse compatibility option.
+Persistent turns use the provider's ordinary transcript/session store. Cortex
+already indexes those stores, so the chat appears under the same provider and
+cwd and can be continued there without importing or copying history. The SDK
+calls no Cortex API and writes no Cortex session state. If a running Cortex
+process is only keeping the same Codex thread warm, the SDK uses its owner-only
+local writer-lock protocol to request an idle handoff before resume; Cortex
+remains optional.
 
 ## Electron and Tauri
 

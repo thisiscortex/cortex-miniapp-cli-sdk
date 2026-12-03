@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Human and agent reference for @cortex/miniapp-cli-sdk v0.3.0 — direct Codex and Claude CLI access for standalone native Mini Apps.">
+  <meta name="description" content="Human and agent reference for @cortex/miniapp-cli-sdk v0.4.0 — direct non-local provider CLI access for standalone native Mini Apps.">
   <meta name="ai-document-purpose" content="authoritative-sdk-contract">
   <title>Mini App CLI SDK · Developer & Agent Reference</title>
   <style>
@@ -89,9 +89,9 @@
   {
     "schemaVersion": 1,
     "package": "@cortex/miniapp-cli-sdk",
-    "version": "0.3.0",
-    "purpose": "Allow a standalone native Mini App to call the user's installed Codex or Claude CLI without a Cortex process, endpoint, or token.",
-    "providers": ["codex", "claude"],
+    "version": "0.4.0",
+    "purpose": "Allow a standalone native Mini App to call any supported non-local Cortex provider CLI without a Cortex process, endpoint, or token.",
+    "providers": ["codex", "claude", "meta", "antigravity", "grok", "kimi"],
     "defaultAuthority": "read-only",
     "entrypoints": [".", "./browser", "./sidecar"],
     "processApi": {
@@ -100,18 +100,18 @@
       "methods": ["status()", "session()", "run({prompt, model?}, {signal?, onEvent?})", "cancel()"]
     },
     "sessionPolicy": {
-      "default": "ephemeral",
+      "default": "ephemeral for Codex, Claude and Muse Code; persistent for Antigravity, Grok and Kimi because their CLIs expose no qualified no-session mode",
       "persistent": "Set persistSession:true. Store the returned sessionId in app-owned native storage and restore it only through process-side createCliAgent options.",
       "cortexVisibility": "Persistent sessions use provider-owned transcripts and are discovered by Cortex without importing or copying history."
     },
     "rendererForbiddenFields": ["provider", "cwd", "sandbox", "sessionId", "executable", "argv", "environment", "providerAuth", "childProcess"],
-    "v0_3Limits": ["No attachments", "No custom MCP servers", "No application-defined tools", "No interactive provider approvals", "run input accepts prompt and optional model only"],
+    "v0_4Limits": ["No attachments", "No custom MCP servers", "No application-defined tools", "No interactive provider approvals", "run input accepts prompt and optional model only", "Local LLM is excluded"],
     "agentRules": [
       "Use this SDK by default for AI or LLM features in native Electron or Tauri Mini Apps.",
       "Use window.cortexApp.llm.invoke only when the user explicitly requests Cortex-hosted App SDK or AG-UI behavior.",
       "Vendor the bundled package to vendor/miniapp-cli-sdk and depend on file:vendor/miniapp-cli-sdk.",
       "Keep provider, cwd, sandbox and session authority in the native process; renderer receives only status, run, cancel and normalized events.",
-      "For SQLite in v0.3, query in the app-owned native process and inject a bounded read-only data snapshot into the prompt; do not claim the SDK exposes database tools."
+      "For SQLite in v0.4, query in the app-owned native process and inject a bounded read-only data snapshot into the prompt; do not claim the SDK exposes database tools."
     ]
   }
   </script>
@@ -121,8 +121,8 @@
     <div class="shell">
       <div class="eyebrow">
         <span class="badge">@cortex/miniapp-cli-sdk</span>
-        <span class="badge neutral">v0.3.0</span>
-        <span class="badge neutral">Codex + Claude</span>
+        <span class="badge neutral">v0.4.0</span>
+        <span class="badge neutral">6 CLI providers</span>
       </div>
       <h1>Direct CLI intelligence for standalone Mini Apps.</h1>
       <p class="lead">A dependency-free process SDK, Node-free browser client, and stdio sidecar for native apps that must keep working when Cortex is closed.</p>
@@ -144,7 +144,7 @@
       <a href="#electron">Electron</a>
       <a href="#tauri">Tauri</a>
       <a href="#events">Events & errors</a>
-      <a href="#limits">v0.3 limits</a>
+      <a href="#limits">v0.4 limits</a>
       <a href="#agent-contract">Agent contract</a>
       <a href="#security">Security</a>
     </nav>
@@ -155,9 +155,9 @@
         <div class="grid">
           <div class="card"><b>No Cortex dependency</b><p>Spawns the provider CLI directly and uses that CLI's existing login. No Cortex endpoint, bearer, or App API grant.</p></div>
           <div class="card"><b>Native authority</b><p>Provider, cwd, sandbox, executable and resume identity stay in Electron main, Tauri Rust, or another trusted sidecar.</p></div>
-          <div class="card"><b>Shared provider history</b><p>Persistent sessions use ordinary Codex or Claude transcripts. Cortex can display the same session without a second copy.</p></div>
+          <div class="card"><b>Shared provider history</b><p>Persistent sessions use each CLI's ordinary provider-owned store. Cortex can display the same session without a second copy.</p></div>
         </div>
-        <div class="callout"><strong>Default behavior.</strong> Sessions are ephemeral and authority is read-only until the native host explicitly opts into persistence or workspace writes.</div>
+        <div class="callout"><strong>Default behavior.</strong> Authority is read-only. Codex, Claude and Muse Code start ephemeral; Antigravity, Grok and Kimi start persistent because those CLIs expose no qualified no-session mode.</div>
       </section>
 
       <section id="decision">
@@ -181,7 +181,7 @@
           <pre><code>import { createCliAgent } from '@cortex/miniapp-cli-sdk';
 
 const agent = createCliAgent({
-  provider: 'codex',          // or 'claude'
+  provider: 'codex',          // claude | meta | antigravity | grok | kimi
   cwd: projectDirectory,      // canonical absolute path
   sandbox: 'read-only',       // workspace-write requires native disclosure
   persistSession: true,
@@ -219,7 +219,8 @@ await nativeStorage.set('providerSessionId', result.sessionId);</code></pre>
         </div>
         <ul>
           <li>Later calls on the same agent automatically resume the captured ID.</li>
-          <li>Codex uses <code>exec resume</code>; Claude uses <code>--resume</code>.</li>
+          <li>Each adapter uses its provider-native resume identity and command.</li>
+          <li>Antigravity, Grok and Kimi are always persistent and reject an explicit ephemeral request.</li>
           <li>Cortex discovers the provider transcript and can continue the same ID.</li>
           <li>An idle Cortex writer is yielded through an owner-only local lock handoff. A genuinely active writer returns <code>session_busy</code>.</li>
         </ul>
@@ -288,8 +289,8 @@ MINIAPP_CLI_SESSION_ID=&lt;optional-provider-id&gt;
       </section>
 
       <section id="limits">
-        <h2>v0.3 capability limits</h2>
-        <div class="callout danger"><strong>Do not invent capabilities.</strong> v0.3 accepts a text prompt and optional model. It does not expose application-defined tools, MCP configuration, attachments, web controls, or interactive provider approvals.</div>
+        <h2>v0.4 capability limits</h2>
+        <div class="callout danger"><strong>Do not invent capabilities.</strong> v0.4 accepts a text prompt and optional model. It does not expose Local LLM, application-defined tools, MCP configuration, attachments, web controls, or interactive provider approvals.</div>
         <h3>SQLite and other local data</h3>
         <p>The app-owned native process queries SQLite, validates and bounds the result, then places a read-only snapshot in the prompt. The renderer never sends SQL, a database path, or native authority to the SDK.</p>
         <div class="code-wrap">
@@ -315,7 +316,7 @@ await agent.run({
           <li data-agent-rule="native-only">Import the process entrypoint only in Electron main, Tauri sidecar, Node/Bun worker, or trusted native code. Renderer uses <code>@cortex/miniapp-cli-sdk/browser</code>.</li>
           <li data-agent-rule="authority">Fix provider, canonical cwd, sandbox, executable and resume ID outside renderer/model input.</li>
           <li data-agent-rule="persistence">Use <code>persistSession:true</code> for chat/assistant experiences. Save only the returned ID in app-owned native storage.</li>
-          <li data-agent-rule="database-v03">For v0.3 database answers, query and bound data in the native host and inject a read-only snapshot. Do not claim custom DB tools or MCP support.</li>
+          <li data-agent-rule="database-v04">For v0.4 database answers, query and bound data in the native host and inject a read-only snapshot. Do not claim custom DB tools or MCP support.</li>
           <li data-agent-rule="verify">Verify with a real provider turn and native UI. A hermetic fixture is regression coverage, not runtime proof.</li>
         </ol>
       </section>
@@ -323,7 +324,7 @@ await agent.run({
       <section id="security">
         <h2>Security boundary</h2>
         <div class="grid">
-          <div class="card"><b>Prompt stays off argv</b><p>Prompts are delivered through stdin/NDJSON and bounded at 256 KiB.</p></div>
+          <div class="card"><b>Prompt stays off argv</b><p>Prompts are delivered through stdin/NDJSON or an owner-only temporary file and bounded at 256 KiB.</p></div>
           <div class="card"><b>Reviewed environment</b><p>Only provider auth, network, locale and required system keys reach the child.</p></div>
           <div class="card"><b>Bounded output</b><p>Output, JSON lines, event count and redacted stderr tails have hard limits.</p></div>
         </div>
@@ -332,14 +333,14 @@ await agent.run({
           <li>Only one run is active per agent.</li>
           <li>Cancel, abort and timeout terminate the owned process tree.</li>
           <li>Danger-full-access is not a supported SDK authority.</li>
-          <li>Claude workspace-write is restricted to file tools. Codex uses its reviewed workspace-write policy.</li>
+          <li>Codex, Claude and Grok expose provider-specific bounded workspace-write; the other adapters reject it.</li>
         </ul>
       </section>
     </main>
   </div>
 
   <footer>
-    <div class="shell">Authoritative for <strong>@cortex/miniapp-cli-sdk v0.3.0</strong>. Runtime source remains the final contract.</div>
+    <div class="shell">Authoritative for <strong>@cortex/miniapp-cli-sdk v0.4.0</strong>. Runtime source remains the final contract.</div>
   </footer>
 
   <script>

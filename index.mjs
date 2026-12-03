@@ -11,13 +11,14 @@ const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 const ALLOWED_SANDBOXES = new Set(['read-only', 'workspace-write']);
 const SAFE_ENV_KEYS = [
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TERM', 'TMPDIR', 'TEMP', 'TMP',
+  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME',
   'LANG', 'LC_ALL', 'LC_CTYPE', 'NO_COLOR',
   'CODEX_HOME', 'OPENAI_API_KEY', 'OPENAI_BASE_URL',
   'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
   'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR',
   'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS',
   'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
-  'SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT',
+  'SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
 ];
 
 export { CLI_PROVIDERS };
@@ -190,14 +191,22 @@ export function createCliAgent(options = {}) {
   if (configuredSessionId && (options.persistSession === false || options.ephemeral === true)) {
     throw new CliSdkError('A resumable session ID requires persistent sessions.', 'invalid_request', 400);
   }
+  const requestedEphemeral = options.persistSession === false || options.ephemeral === true;
+  if (requestedEphemeral && !adapter.ephemeral) {
+    throw new CliSdkError(`${adapter.label} CLI cannot guarantee an ephemeral provider session.`, 'ephemeral_unsupported', 409);
+  }
   const persistSession = configuredSessionId !== null
     || options.persistSession === true
-    || options.ephemeral === false;
+    || options.ephemeral === false
+    || (!adapter.ephemeral && options.persistSession === undefined && options.ephemeral === undefined);
+  if (persistSession && !adapter.persistentSessions) {
+    throw new CliSdkError(`${adapter.label} does not support resumable provider sessions.`, 'persistence_unsupported', 409);
+  }
   const ephemeral = !persistSession;
   let currentSessionId = configuredSessionId;
   const adapterContext = {
     sandbox, timeoutMs, ignoreUserConfig, ephemeral,
-    home: typeof baseEnv.HOME === 'string' ? baseEnv.HOME : '',
+    home: typeof baseEnv.HOME === 'string' ? baseEnv.HOME : '', cwd,
   };
   const env = {
     ...childEnvironment(baseEnv),
@@ -210,9 +219,9 @@ export function createCliAgent(options = {}) {
 
   const capabilities = Object.freeze({
     sandboxes: Object.freeze([...adapter.sandboxes]),
-    streaming: true,
+    streaming: adapter.streaming,
     ephemeral: adapter.ephemeral,
-    persistentSessions: true,
+    persistentSessions: adapter.persistentSessions,
   });
   const status = async () => ({
     provider,
@@ -230,6 +239,8 @@ export function createCliAgent(options = {}) {
     }
     const prompt = cleanText(input.prompt, MAX_PROMPT_BYTES, 'Prompt');
     const model = boundedToken(input.model, 160, 'Model');
+    try { adapter.validatePrompt?.(prompt); }
+    catch (error) { throw sdkError(error, redact); }
     const resumedSessionId = persistSession ? currentSessionId : null;
     preparing = true;
     preparationController = new AbortController();
@@ -247,15 +258,27 @@ export function createCliAgent(options = {}) {
       runOptions.signal?.removeEventListener('abort', abortPreparation);
     }
     preparationController = null;
-    let args;
-    try { args = adapter.args({ ...adapterContext, model, sessionId: resumedSessionId }); }
+    const launchedSessionId = resumedSessionId || (persistSession ? adapter.newSessionId?.() || null : null);
+    let prepared;
+    try {
+      const context = { ...adapterContext, model, sessionId: launchedSessionId, resuming: resumedSessionId !== null };
+      prepared = adapter.prepare?.({ ...context, prompt }) || {
+        args: adapter.args(context),
+        stdin: adapter.stdin(prompt),
+        cleanup: null,
+      };
+      if (!prepared || !Array.isArray(prepared.args) || typeof prepared.stdin !== 'string') {
+        throw new CliSdkError(`${adapter.label} produced an invalid launch plan.`, 'cli_failed', 502);
+      }
+    }
     catch (error) {
       preparing = false;
+      prepared?.cleanup?.();
       throw sdkError(error, redact);
     }
     const events = [];
     const state = {
-      sessionId: null,
+      sessionId: launchedSessionId,
       text: '',
       usage: null,
       completed: false,
@@ -269,12 +292,13 @@ export function createCliAgent(options = {}) {
     return new Promise((resolve, reject) => {
       let child;
       try {
-        child = spawn(executable, args, {
+        child = spawn(executable, prepared.args, {
           cwd, env, shell: false, windowsHide: true, detached: process.platform !== 'win32',
           stdio: ['pipe', 'pipe', 'pipe'],
         });
       } catch (error) {
         preparing = false;
+        prepared.cleanup?.();
         reject(sdkError(error, redact));
         return;
       }
@@ -288,7 +312,7 @@ export function createCliAgent(options = {}) {
           forcedError = new CliSdkError(event.message || `The ${adapter.label} turn failed.`, 'turn_failed', 502);
         }
       };
-      emit({ type: 'run.started', provider, sessionId: resumedSessionId });
+      emit({ type: 'run.started', provider, sessionId: launchedSessionId });
 
       let killTimer = null;
       const fail = error => {
@@ -351,6 +375,7 @@ export function createCliAgent(options = {}) {
         runOptions.signal?.removeEventListener('abort', abort);
         active = null;
         activeCancel = null;
+        prepared.cleanup?.();
         if (stdoutBuffer && !forcedError) parseLine(stdoutBuffer);
         if (persistSession && state.sessionId) currentSessionId = state.sessionId;
         if (!forcedError && code === 0) {
@@ -368,6 +393,10 @@ export function createCliAgent(options = {}) {
           reject(new CliSdkError('The CLI stream ended before turn completion.', 'incomplete_stream', 502));
           return;
         }
+        if (persistSession && !state.sessionId) {
+          reject(new CliSdkError(`${adapter.label} did not return a resumable session ID.`, 'incomplete_session', 502));
+          return;
+        }
         emit({ type: 'run.finished', provider, sessionId: state.sessionId });
         resolve({
           provider,
@@ -383,7 +412,7 @@ export function createCliAgent(options = {}) {
         });
       });
       child.stdin.on('error', error => fail(error));
-      child.stdin.end(adapter.stdin(prompt));
+      child.stdin.end(prepared.stdin);
     });
   };
 

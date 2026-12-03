@@ -1,13 +1,13 @@
-export type CliProvider = 'codex' | 'claude';
+export type CliProvider = 'codex' | 'claude' | 'meta' | 'antigravity' | 'grok' | 'kimi';
 export type CliSandbox = 'read-only' | 'workspace-write';
 
 export interface CliProviderCapabilities {
   sandboxes: readonly CliSandbox[];
-  streaming: true;
+  streaming: boolean;
   /** True only when the CLI can avoid provider-owned session persistence. */
   ephemeral: boolean;
   /** True when the SDK can create and resume provider-owned sessions. */
-  persistentSessions: true;
+  persistentSessions: boolean;
 }
 
 export interface CliProviderDescriptor extends CliProviderCapabilities {

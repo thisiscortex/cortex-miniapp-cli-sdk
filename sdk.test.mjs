@@ -19,8 +19,17 @@ const fs=require('node:fs');
 const provider=${JSON.stringify(provider)};
 const args=process.argv.slice(2);
 if(args[0]==='--version'){console.log(provider+'-cli 9.9.9-fixture');process.exit(0);}
-let prompt='';process.stdin.setEncoding('utf8');process.stdin.on('data',c=>prompt+=c);process.stdin.on('end',()=>{
- fs.writeFileSync(${JSON.stringify(receipt)},JSON.stringify({args,prompt,env:process.env}));
+let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',c=>input+=c);process.stdin.on('end',()=>{
+ let prompt=input;
+ if(provider==='antigravity'){
+  const row=JSON.parse(input.trim());prompt=row.message.content.map(part=>part.text||'').join('');
+ }
+ if(provider==='meta'||provider==='grok'){
+  const flag='--prompt-file';prompt=fs.readFileSync(args[args.indexOf(flag)+1],'utf8');
+ }
+ const argValue=flag=>{const index=args.indexOf(flag);return index>=0?args[index+1]:null;};
+ const sessionId=argValue('--resume')||argValue('--conversation')||argValue('--session')||argValue('--session-id')||'fixture-'+provider+'-thread';
+ fs.writeFileSync(${JSON.stringify(receipt)},JSON.stringify({args,prompt,input,env:process.env,sessionId}));
  if(prompt==='WAIT'){setInterval(()=>{},1000);return;}
  if(prompt==='BUSY'){
   process.stderr.write('thread-store conflict: thread fixture-codex-thread already has an active writer\\n');
@@ -28,8 +37,13 @@ let prompt='';process.stdin.setEncoding('utf8');process.stdin.on('data',c=>promp
  }
  const emit=value=>console.log(JSON.stringify(value));
  if(prompt==='FAIL'){
-  if(provider==='codex') emit({type:'error',message:${JSON.stringify(`token=fixture-secret ${root}`)}});
-  else emit({type:'result',subtype:'error',is_error:true,result:${JSON.stringify(`token=fixture-secret ${root}`)}});
+  const message=${JSON.stringify(`token=fixture-secret ${root}`)};
+  if(provider==='codex') emit({type:'error',message});
+  else if(provider==='claude') emit({type:'result',subtype:'error',is_error:true,result:message});
+  else if(provider==='meta') emit({stream:{kind:'session',id:sessionId},payload_type:'run.terminal.failed',payload:{reason:message}});
+  else if(provider==='antigravity') emit({event:'result',result:{conversation_id:sessionId,status:'ERROR',error:message}});
+  else if(provider==='grok') emit({type:'error',message});
+  else emit({type:'error',message});
   process.exitCode=1;return;
  }
  if(provider==='codex'){
@@ -42,6 +56,23 @@ let prompt='';process.stdin.setEncoding('utf8');process.stdin.on('data',c=>promp
   emit({type:'system',subtype:'init',session_id:'fixture-claude-thread'});
   emit({type:'assistant',message:{content:[{type:'tool_use',name:'Read',input:{path:'secret'}},{type:'text',text:'MINIAPP_CLI_OK'}]}});
   emit({type:'result',subtype:'success',is_error:false,session_id:'fixture-claude-thread',result:'MINIAPP_CLI_OK',usage:{input_tokens:3,output_tokens:2}});
+ } else if(provider==='meta'){
+  emit({stream:{kind:'session',id:sessionId},payload_type:'run.lifecycle.started',payload:{}});
+  emit({stream:{kind:'session',id:sessionId},payload_type:'run.output.delta',payload:{text:'MINIAPP_'}});
+  emit({stream:{kind:'session',id:sessionId},payload_type:'run.output.delta',payload:{text:'CLI_OK'}});
+  emit({stream:{kind:'exec.usage',id:sessionId},payload_type:'run.usage',payload:{input_tokens:3,output_tokens:2}});
+  emit({stream:{kind:'session',id:sessionId},payload_type:'run.terminal.completed',payload:{text:'MINIAPP_CLI_OK'}});
+ } else if(provider==='antigravity'){
+  emit({event:'init',conversation_id:sessionId,init:{}});
+  emit({event:'step_update',step_update:{conversation_id:sessionId,step_index:1,state:'ACTIVE',step_type:'agent_response',text_delta:'MINIAPP_'}});
+  emit({event:'step_update',step_update:{conversation_id:sessionId,step_index:1,state:'DONE',step_type:'agent_response',text_delta:'CLI_OK'}});
+  emit({event:'result',result:{conversation_id:sessionId,status:'SUCCESS',response:'MINIAPP_CLI_OK',usage:{input_tokens:3,output_tokens:2}}});
+ } else if(provider==='grok'){
+  emit({type:'text',data:'MINIAPP_'});emit({type:'text',data:'CLI_OK'});
+  emit({type:'end',stopReason:'end_turn',sessionId,usage:{input_tokens:3,output_tokens:2}});
+ } else if(provider==='kimi'){
+  emit({role:'assistant',content:'MINIAPP_CLI_OK'});
+  process.stderr.write('To resume this session: kimi -r '+sessionId+'\\n');
  }
 });
 `;
@@ -49,12 +80,16 @@ let prompt='';process.stdin.setEncoding('utf8');process.stdin.on('data',c=>promp
   return { root, bin, executable, receipt };
 }
 
-test('provider catalog publishes the Codex and Claude adapters', () => {
-  assert.deepEqual(CLI_PROVIDERS, ['codex', 'claude']);
+test('provider catalog publishes every non-local Cortex CLI adapter', () => {
+  assert.deepEqual(CLI_PROVIDERS, ['codex', 'claude', 'meta', 'antigravity', 'grok', 'kimi']);
   const catalog = listCliProviders();
   assert.deepEqual(catalog.map(row => row.id), CLI_PROVIDERS);
   assert.equal(catalog.find(row => row.id === 'codex').ephemeral, true);
   assert.equal(catalog.find(row => row.id === 'claude').streaming, true);
+  assert.equal(catalog.find(row => row.id === 'meta').label, 'Muse Code');
+  assert.equal(catalog.find(row => row.id === 'antigravity').ephemeral, false);
+  assert.deepEqual(catalog.find(row => row.id === 'grok').sandboxes, ['read-only', 'workspace-write']);
+  assert.deepEqual(catalog.find(row => row.id === 'kimi').sandboxes, ['read-only']);
   assert.equal(catalog.every(row => row.persistentSessions === true), true);
 });
 
@@ -74,14 +109,13 @@ test('persistent agents save their provider session and automatically resume it'
       assert.deepEqual((await agent.status()).session, { persistent: true, sessionId: null });
 
       const first = await agent.run({ prompt: 'first persistent turn' });
-      assert.deepEqual(first.session, {
-        id: `fixture-${provider}-thread`,
-        persistent: true,
-        resumed: false,
-      });
-      assert.deepEqual(agent.session(), { persistent: true, sessionId: `fixture-${provider}-thread` });
+      assert(first.session.id);
+      assert.deepEqual(first.session, { id: first.session.id, persistent: true, resumed: false });
+      assert.deepEqual(agent.session(), { persistent: true, sessionId: first.session.id });
       let captured = JSON.parse(fs.readFileSync(f.receipt, 'utf8'));
-      assert.equal(captured.args.includes(provider === 'codex' ? '--ephemeral' : '--no-session-persistence'), false);
+      if (provider === 'codex') assert.equal(captured.args.includes('--ephemeral'), false);
+      if (provider === 'claude') assert.equal(captured.args.includes('--no-session-persistence'), false);
+      if (provider === 'meta') assert.equal(captured.args.includes('--no-session-log'), false);
 
       const second = await agent.run({ prompt: 'second persistent turn' });
       assert.equal(second.session.resumed, true);
@@ -91,8 +125,14 @@ test('persistent agents save their provider session and automatically resume it'
         assert.deepEqual(captured.args.slice(0, 2), ['exec', 'resume']);
         assert(captured.args.includes('sandbox_mode="read-only"'));
         assert(captured.args.includes('approval_policy="never"'));
-      } else {
+      } else if (provider === 'claude' || provider === 'grok') {
         assert.equal(captured.args[captured.args.indexOf('--resume') + 1], first.session.id);
+      } else if (provider === 'meta') {
+        assert.equal(captured.args[captured.args.indexOf('--session-id') + 1], first.session.id);
+      } else if (provider === 'antigravity') {
+        assert.equal(captured.args[captured.args.indexOf('--conversation') + 1], first.session.id);
+      } else if (provider === 'kimi') {
+        assert.equal(captured.args[captured.args.indexOf('--session') + 1], first.session.id);
       }
       assert(captured.args.includes(first.session.id));
 
@@ -115,7 +155,19 @@ test('persistent and ephemeral session options fail closed on conflicts', () => 
   } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
 });
 
-test('all provider adapters keep prompts on stdin and normalize their native streams', async () => {
+test('providers without a native no-session mode reject explicit ephemeral requests', () => {
+  for (const provider of ['antigravity', 'grok', 'kimi']) {
+    const f = fixture(provider);
+    try {
+      const base = { provider, cwd: f.root, executable: f.executable, environment: { PATH: f.bin, HOME: f.root } };
+      assert.throws(() => createCliAgent({ ...base, ephemeral: true }), error => error?.code === 'ephemeral_unsupported');
+      assert.throws(() => createCliAgent({ ...base, persistSession: false }), error => error?.code === 'ephemeral_unsupported');
+      assert.deepEqual(createCliAgent(base).session(), { persistent: true, sessionId: null });
+    } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+  }
+});
+
+test('all provider adapters keep prompts off argv and normalize their native streams', async () => {
   for (const provider of CLI_PROVIDERS) {
     const f = fixture(provider);
     try {
@@ -138,14 +190,18 @@ test('all provider adapters keep prompts on stdin and normalize their native str
       const result = await agent.run({ prompt: 'Reply exactly MINIAPP_CLI_OK.' }, { onEvent: event => seen.push(event) });
       assert.equal(result.provider, provider);
       assert.equal(result.text, 'MINIAPP_CLI_OK');
-      assert.equal(result.sessionId, `fixture-${provider}-thread`, provider);
-      assert.deepEqual(result.usage, { input_tokens: 3, output_tokens: 2 });
+      assert(result.sessionId, provider);
+      if (provider !== 'kimi') assert.deepEqual(result.usage, { input_tokens: 3, output_tokens: 2 });
       const captured = JSON.parse(fs.readFileSync(f.receipt, 'utf8'));
       assert.equal(captured.args.some(arg => arg.includes('Reply exactly MINIAPP_CLI_OK.')), false, provider);
-      assert.equal(captured.prompt, 'Reply exactly MINIAPP_CLI_OK.');
+      assert.equal(captured.prompt, 'Reply exactly MINIAPP_CLI_OK.', provider);
+      if (provider === 'meta' || provider === 'grok') {
+        assert.equal(fs.existsSync(captured.args[captured.args.indexOf('--prompt-file') + 1]), false, `${provider} prompt file cleanup`);
+      }
       assert.equal(captured.env.CORTEX_HOST_TOKEN, undefined);
       assert.equal(captured.env.GITHUB_TOKEN, undefined);
-      assert.equal(captured.env[provider === 'codex' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY'], 'provider-auth');
+      if (provider === 'codex') assert.equal(captured.env.OPENAI_API_KEY, 'provider-auth');
+      if (provider === 'claude') assert.equal(captured.env.ANTHROPIC_API_KEY, 'provider-auth');
       assert(seen.some(event => event.type === 'message.completed'), provider);
       assert(seen.some(event => event.type === 'turn.completed'), provider);
       assert.equal(seen.some(event => JSON.stringify(event).includes('secret command')), false);
@@ -224,10 +280,11 @@ test('a resumed Codex session asks an idle Cortex holder to yield before spawnin
   }
 });
 
-test('provider sandbox policies are fixed by the native host', async () => {
-  const fixtures = new Map(CLI_PROVIDERS.map(provider => [provider, fixture(provider)]));
+test('qualified workspace-write policies are fixed by the native host', async () => {
+  const writableProviders = listCliProviders().filter(row => row.sandboxes.includes('workspace-write')).map(row => row.id);
+  const fixtures = new Map(writableProviders.map(provider => [provider, fixture(provider)]));
   try {
-    for (const provider of CLI_PROVIDERS) {
+    for (const provider of writableProviders) {
       const f = fixtures.get(provider);
       const agent = createCliAgent({
         provider, cwd: f.root, sandbox: 'workspace-write', executable: f.executable,
@@ -237,6 +294,7 @@ test('provider sandbox policies are fixed by the native host', async () => {
       const args = JSON.parse(fs.readFileSync(f.receipt, 'utf8')).args;
       if (provider === 'codex') assert(args.includes('--approve-for-me'));
       if (provider === 'claude') assert(args.includes('acceptEdits') && args.includes('Read,Glob,Grep,Edit,Write'));
+      if (provider === 'grok') assert(args.includes('read_file,grep,list_dir,write,search_replace') && args.includes('Edit(*)'));
     }
   } finally {
     for (const f of fixtures.values()) fs.rmSync(f.root, { recursive: true, force: true });

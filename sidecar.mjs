@@ -6,7 +6,9 @@ const MAX_REQUEST_BYTES = 320 * 1024;
 const provider = process.env.MINIAPP_CLI_PROVIDER || 'codex';
 const cwd = process.env.MINIAPP_CLI_CWD;
 const sandbox = process.env.MINIAPP_CLI_SANDBOX || 'read-only';
-const persistSession = process.env.MINIAPP_CLI_PERSIST_SESSION === '1';
+const persistSession = process.env.MINIAPP_CLI_PERSIST_SESSION === undefined
+  ? undefined
+  : process.env.MINIAPP_CLI_PERSIST_SESSION === '1';
 const sessionId = process.env.MINIAPP_CLI_SESSION_ID || undefined;
 let agent = null;
 let startupError = null;
