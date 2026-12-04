@@ -372,3 +372,20 @@ test('stdio sidecar fixes cwd/provider/sandbox outside renderer requests', async
     fs.rmSync(f.root, { recursive: true, force: true });
   }
 });
+
+test('an app opened from Finder still finds a CLI installed in a user folder', { skip: process.platform === 'win32' }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'miniapp-cli-home-'));
+  const bin = path.join(home, '.local', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\n', { mode: 0o755 });
+  const previous = { PATH: process.env.PATH, HOME: process.env.HOME, SHELL: process.env.SHELL };
+  Object.assign(process.env, { PATH: '/nonexistent', HOME: home, SHELL: '/usr/bin/false' });
+  try {
+    assert.equal(createCliAgent({ provider: 'codex', cwd: home }).provider, 'codex');
+    // A host that passes its own environment keeps exactly that.
+    assert.throws(() => createCliAgent({ provider: 'codex', cwd: home, environment: { PATH: '/nonexistent', HOME: home } }), { code: 'cli_unavailable' });
+  } finally {
+    Object.assign(process.env, previous);
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

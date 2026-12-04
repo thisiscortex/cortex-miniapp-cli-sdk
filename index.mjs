@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import os from 'node:os';
+import { execFileSync, spawn } from 'node:child_process';
 import { CLI_PROVIDERS, providerAdapter, providerCatalog } from './provider-adapters.mjs';
 
 const MAX_PROMPT_BYTES = 256 * 1024;
@@ -98,6 +99,33 @@ function resolveExecutable(adapter, override, environment) {
   return resolved;
 }
 
+let loginShellPath = null;
+
+/**
+ * An app opened from Finder or the Dock gets a bare PATH without the folders a
+ * CLI (and the Node it may run on) is installed in. This adds the user's login
+ * shell PATH and the usual install folders, after what is already there.
+ */
+function desktopEnvironment(base) {
+  if (process.platform === 'win32') return base;
+  const home = base.HOME || os.homedir();
+  if (loginShellPath === null) {
+    try {
+      const output = execFileSync(base.SHELL || '/bin/zsh', ['-ilc', 'printf "\\n__PATH__%s" "$PATH"'], {
+        encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      loginShellPath = /\n__PATH__([^\n]*)/.exec(output)?.[1] || '';
+    } catch { loginShellPath = ''; }
+  }
+  const folders = [
+    ...String(base.PATH || '').split(path.delimiter),
+    ...loginShellPath.split(path.delimiter),
+    path.join(home, '.local', 'bin'), path.join(home, '.bun', 'bin'), path.join(home, '.npm-global', 'bin'),
+    '/opt/homebrew/bin', '/usr/local/bin',
+  ];
+  return { ...base, PATH: [...new Set(folders.filter(folder => path.isAbsolute(folder)))].join(path.delimiter) };
+}
+
 function childEnvironment(base) {
   const result = {};
   for (const key of SAFE_ENV_KEYS) if (typeof base[key] === 'string') result[key] = base[key];
@@ -173,8 +201,15 @@ export function createCliAgent(options = {}) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 15 * 60 * 1000) {
     throw new CliSdkError('The CLI timeout is invalid.', 'invalid_request', 400);
   }
-  const baseEnv = options.environment || process.env;
-  const executable = resolveExecutable(adapter, options.executable, baseEnv);
+  let baseEnv = options.environment || process.env;
+  let executable;
+  try { executable = resolveExecutable(adapter, options.executable, baseEnv); }
+  catch (error) {
+    // An explicit environment or executable is the host's own choice: never widened.
+    if (error.code !== 'cli_unavailable' || options.environment || options.executable !== undefined) throw error;
+    baseEnv = desktopEnvironment(baseEnv);
+    executable = resolveExecutable(adapter, undefined, baseEnv);
+  }
   const redact = redactor(baseEnv.HOME || process.env.HOME);
   const ignoreUserConfig = options.ignoreUserConfig !== false;
   if (options.persistSession !== undefined && typeof options.persistSession !== 'boolean') {

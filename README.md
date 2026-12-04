@@ -77,6 +77,10 @@ process is only keeping the same Codex thread warm, the SDK uses its owner-only
 local writer-lock protocol to request an idle handoff before resume; Cortex
 remains optional.
 
+An app opened from Finder or the Dock gets a bare `PATH`. When the executable is
+not on it and the host passed no `environment` or `executable`, the SDK also
+searches the login-shell `PATH` and the usual user install folders.
+
 ## Electron and Tauri
 
 - **Electron:** import the process core in main, fix the provider and authority
