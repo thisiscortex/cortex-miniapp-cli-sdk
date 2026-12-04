@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { CLI_PROVIDERS, createCliAgent, listCliProviders } from './index.mjs';
 import { connectCli } from './browser.mjs';
+import { writeCliExecutable } from '../../scripts/test-cli-executable.mjs';
 
 function fixture(provider = 'codex') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `miniapp-cli-sdk-${provider}-`));
@@ -76,7 +78,7 @@ let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',c=>input+
  }
 });
 `;
-  fs.writeFileSync(executable, source, { mode: 0o755 });
+  writeCliExecutable(executable, source);
   return { root, bin, executable, receipt };
 }
 
@@ -332,7 +334,7 @@ test('browser client is optional and refuses native process fields', async () =>
 
 test('stdio sidecar fixes cwd/provider/sandbox outside renderer requests', async () => {
   const f = fixture('claude');
-  const sidecar = path.join(path.dirname(new URL(import.meta.url).pathname), 'sidecar.mjs');
+  const sidecar = fileURLToPath(new URL('./sidecar.mjs', import.meta.url));
   const child = spawn(process.execPath, [sidecar], {
     env: {
       ...process.env,
