@@ -50,13 +50,15 @@ assert.match(sidecar, /MINIAPP_CLI_PERSIST_SESSION/);
 assert.match(sidecar, /MINIAPP_CLI_SESSION_ID/);
 assert.doesNotMatch(sidecar, /request\.params\.(?:cwd|executable|argv|env)/);
 
+// npm is npm.cmd on Windows, which execFile cannot launch without a shell.
+const npm = (args, options) => execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', args.map((arg) => (process.platform === 'win32' ? `"${arg}"` : arg)), { ...options, shell: process.platform === 'win32' });
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'miniapp-cli-sdk-package-'));
 try {
-  const packed = execFileSync('npm', ['pack', '--pack-destination', temporary], { cwd: sdk, encoding: 'utf8' }).trim().split('\n').at(-1);
+  const packed = npm(['pack', '--pack-destination', temporary], { cwd: sdk, encoding: 'utf8' }).trim().split('\n').at(-1);
   const consumer = path.join(temporary, 'consumer');
   fs.mkdirSync(consumer);
   fs.writeFileSync(path.join(consumer, 'package.json'), `${JSON.stringify({ name: 'miniapp-cli-consumer', private: true, type: 'module' })}\n`);
-  execFileSync('npm', ['install', path.join(temporary, packed), '--no-audit', '--no-fund'], { cwd: consumer, stdio: 'ignore' });
+  npm(['install', path.join(temporary, packed), '--no-audit', '--no-fund'], { cwd: consumer, stdio: 'ignore' });
   const installed = path.join(consumer, 'node_modules', '@cortex', 'miniapp-cli-sdk');
   for (const file of manifest.files) assert(fs.existsSync(path.join(installed, file)), `packed SDK missing ${file}`);
   assert.equal(fs.existsSync(path.join(installed, 'sdk.test.mjs')), false);
