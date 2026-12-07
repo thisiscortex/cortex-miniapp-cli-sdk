@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { CLI_PROVIDERS, createCliAgent, listCliProviders } from './index.mjs';
 import { connectCli } from './browser.mjs';
-import { writeCliExecutable } from '../../scripts/test-cli-executable.mjs';
+import { writeCliExecutable } from './scripts/test-cli-executable.mjs';
 
 function fixture(provider = 'codex') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `miniapp-cli-sdk-${provider}-`));

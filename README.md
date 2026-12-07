@@ -120,3 +120,20 @@ const result = await cli.run({ prompt: 'Reply exactly OK.' }, { onEvent });
 The browser contract rejects native-only fields, including a renderer-supplied
 provider. The SDK never invokes a Cortex API or silently falls back to a Cortex
 bridge; its only optional coordination is the local Codex writer-lock handoff.
+
+## Installing and releasing
+
+This repository is the source of truth. Consumers pin one immutable tag:
+
+```json
+"@cortex/miniapp-cli-sdk": "git+https://github.com/thisiscortex/cortex-miniapp-cli-sdk.git#v0.4.0"
+```
+
+To release: bump `package.json`, the version strings in `docs.html`, the
+README version line and add a `CHANGELOG.md` entry, run `npm test`
+(`scripts/check-version.mjs` fails on any mismatch), commit to `main`, then
+`git tag vX.Y.Z && git push origin vX.Y.Z`. The `release` workflow re-checks the
+tag against `package.json`, runs the tests and publishes a GitHub Release with
+the `npm pack` tarball. Never move or reuse a published tag. Pre-1.0 semver:
+new provider/option = minor, provider flag or parser fix = patch, any change to
+the event schema or exports = breaking (minor bump, called out in the changelog).
