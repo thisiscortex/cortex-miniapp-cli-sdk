@@ -3,7 +3,9 @@
 Versions follow semver (0.x: a minor bump may break; the CHANGELOG says so).
 A published tag is immutable. Cortex pins exactly one tag.
 
-## Unreleased
+## 0.5.2
+
+Windows fix (found by a Windows ARM64 run of the mini app kit; no change on macOS or Linux).
 
 - Windows: a granted app now matches a running app the driver lists by process name only
   (packaged apps such as Notepad, or apps without a launch path), by executable file name.
