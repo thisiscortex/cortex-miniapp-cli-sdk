@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync, spawn } from 'node:child_process';
 import { CLI_PROVIDERS, providerAdapter, providerCatalog } from './provider-adapters.mjs';
+import { ComputerBroker, validateComputerGrant } from './computer-broker.mjs';
 
 const MAX_PROMPT_BYTES = 256 * 1024;
 const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
@@ -201,6 +202,14 @@ export function createCliAgent(options = {}) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 15 * 60 * 1000) {
     throw new CliSdkError('The CLI timeout is invalid.', 'invalid_request', 400);
   }
+  let computerGrant = null;
+  if (options.computerUse !== undefined) {
+    if (!adapter.computerUse) {
+      throw new CliSdkError(`${adapter.label} does not support computer control.`, 'computer_use_unsupported', 409);
+    }
+    try { computerGrant = validateComputerGrant(options.computerUse); }
+    catch (error) { throw new CliSdkError(error.message, error.code || 'invalid_request', error.status || 400); }
+  }
   let baseEnv = options.environment || process.env;
   let executable;
   try { executable = resolveExecutable(adapter, options.executable, baseEnv); }
@@ -257,13 +266,23 @@ export function createCliAgent(options = {}) {
     streaming: adapter.streaming,
     ephemeral: adapter.ephemeral,
     persistentSessions: adapter.persistentSessions,
+    computerUse: adapter.computerUse,
   });
+  let activeBroker = null;
+  const computerStatus = () => (computerGrant ? {
+    enabled: true,
+    mutation: computerGrant.mutation,
+    apps: computerGrant.apps.map(app => app.name || app.bundleId || app.executable),
+    bounded: activeBroker ? activeBroker.bounded : true,
+    ...(computerGrant.install?.version ? { driverVersion: computerGrant.install.version } : {}),
+  } : null);
   const status = async () => ({
     provider,
     available: true,
     version: await commandVersion(executable, cwd, env, redact),
     capabilities,
     session: { persistent: persistSession, sessionId: currentSessionId },
+    computerUse: computerStatus(),
   });
 
   const run = async (input = {}, runOptions = {}) => {
@@ -294,9 +313,31 @@ export function createCliAgent(options = {}) {
     }
     preparationController = null;
     const launchedSessionId = resumedSessionId || (persistSession ? adapter.newSessionId?.() || null : null);
+    let broker = null;
+    let announce = null;
+    let launch = null;
+    if (computerGrant) {
+      try {
+        broker = new ComputerBroker({
+          ...computerGrant,
+          onAction: record => {
+            announce?.({ type: 'computer.action', action: record.action, ok: record.ok });
+            computerGrant.onAction?.(record);
+          },
+        }, { redact });
+        launch = await broker.start();
+        activeBroker = broker;
+      } catch (error) {
+        preparing = false;
+        await broker?.stop();
+        activeBroker = null;
+        throw sdkError(error, redact);
+      }
+    }
+    const releaseBroker = () => { if (broker) { void broker.stop(); if (activeBroker === broker) activeBroker = null; } };
     let prepared;
     try {
-      const context = { ...adapterContext, model, sessionId: launchedSessionId, resuming: resumedSessionId !== null };
+      const context = { ...adapterContext, model, sessionId: launchedSessionId, resuming: resumedSessionId !== null, computerUse: launch };
       prepared = adapter.prepare?.({ ...context, prompt }) || {
         args: adapter.args(context),
         stdin: adapter.stdin(prompt),
@@ -309,6 +350,7 @@ export function createCliAgent(options = {}) {
     catch (error) {
       preparing = false;
       prepared?.cleanup?.();
+      releaseBroker();
       throw sdkError(error, redact);
     }
     const events = [];
@@ -334,6 +376,7 @@ export function createCliAgent(options = {}) {
       } catch (error) {
         preparing = false;
         prepared.cleanup?.();
+        releaseBroker();
         reject(sdkError(error, redact));
         return;
       }
@@ -347,6 +390,7 @@ export function createCliAgent(options = {}) {
           forcedError = new CliSdkError(event.message || `The ${adapter.label} turn failed.`, 'turn_failed', 502);
         }
       };
+      announce = emit;
       emit({ type: 'run.started', provider, sessionId: launchedSessionId });
 
       let killTimer = null;
@@ -411,6 +455,8 @@ export function createCliAgent(options = {}) {
         active = null;
         activeCancel = null;
         prepared.cleanup?.();
+        announce = null;
+        releaseBroker();
         if (stdoutBuffer && !forcedError) parseLine(stdoutBuffer);
         if (persistSession && state.sessionId) currentSessionId = state.sessionId;
         if (!forcedError && code === 0) {
@@ -463,7 +509,17 @@ export function createCliAgent(options = {}) {
 
   const session = () => Object.freeze({ persistent: persistSession, sessionId: currentSessionId });
 
-  return Object.freeze({ provider, status, session, run, cancel });
+  /** Kill switch: refuse every further computer action, stop the driver and cancel the run. */
+  const stopComputer = () => {
+    const broker = activeBroker;
+    if (!broker) return false;
+    void broker.stop();
+    activeBroker = null;
+    cancel();
+    return true;
+  };
+
+  return Object.freeze({ provider, status, session, run, cancel, stopComputer });
 }
 
 export default { createCliAgent, listCliProviders, CLI_PROVIDERS, CliSdkError };

@@ -12,7 +12,7 @@ const read = (file) => fs.readFileSync(path.join(sdk, file), 'utf8');
 const manifest = JSON.parse(read('package.json'));
 assert.equal(manifest.name, '@cortex/miniapp-cli-sdk');
 assert.equal(manifest.dependencies, undefined, 'the SDK stays dependency-free');
-for (const key of ['.', './browser', './sidecar']) assert(key in manifest.exports, `missing export ${key}`);
+for (const key of ['.', './browser', './sidecar', './computer-use']) assert(key in manifest.exports, `missing export ${key}`);
 for (const file of manifest.files) assert(fs.existsSync(path.join(sdk, file)), `missing package file ${file}`);
 
 const docsHtml = read('docs.html');
@@ -25,6 +25,17 @@ const core = read('index.mjs');
 const adapters = read('provider-adapters.mjs');
 const browser = read('browser.mjs');
 const sidecar = read('sidecar.mjs');
+const relay = read('computer-mcp.mjs');
+const driverSource = read('computer-driver.mjs');
+const descriptor = read('cua-driver-descriptor.mjs');
+// The relay stays a zero-authority pipe: no process spawning, no file writes.
+assert.doesNotMatch(relay, /child_process|spawn|writeFile|appendFile|createWriteStream/);
+assert.match(driverSource, /shell:\s*false/);
+const hashes = [...descriptor.matchAll(/"?sha256"?:\s*["']([^"']+)["']/g)].map((match) => match[1]);
+assert(hashes.length >= 5, 'descriptor lists every target');
+for (const hash of hashes) assert.match(hash, /^[0-9a-f]{64}$/, 'descriptor sha256 is 64 hex');
+for (const url of descriptor.matchAll(/"?url"?:\s*["']([^"']+)["']/g)) assert.match(url[1], /^https:\/\/github\.com\/trycua\//, 'descriptor downloads come from GitHub');
+assert.doesNotMatch(browser, /computerUse|MINIAPP_CLI_COMPUTER/);
 assert.match(core, /child\.stdin\.end\(prepared\.stdin\)/);
 assert.match(core, /shell:\s*false/);
 assert.match(core, /detached:\s*process\.platform !== 'win32'/);
@@ -62,7 +73,7 @@ try {
   const installed = path.join(consumer, 'node_modules', '@cortex', 'miniapp-cli-sdk');
   for (const file of manifest.files) assert(fs.existsSync(path.join(installed, file)), `packed SDK missing ${file}`);
   assert.equal(fs.existsSync(path.join(installed, 'sdk.test.mjs')), false);
-  const imported = execFileSync(process.execPath, ['--input-type=module', '-e', "import {createCliAgent,listCliProviders} from '@cortex/miniapp-cli-sdk'; import {connectCli} from '@cortex/miniapp-cli-sdk/browser'; if(typeof createCliAgent!=='function'||typeof connectCli!=='function'||listCliProviders().length!==6||listCliProviders().some(row=>row.id==='local'))process.exit(1); console.log('import-ok')"], { cwd: consumer, encoding: 'utf8' }).trim();
+  const imported = execFileSync(process.execPath, ['--input-type=module', '-e', "import {createCliAgent,listCliProviders} from '@cortex/miniapp-cli-sdk'; import {connectCli} from '@cortex/miniapp-cli-sdk/browser'; import {cuaDriverStatus,ensureCuaDriver} from '@cortex/miniapp-cli-sdk/computer-use'; if(typeof cuaDriverStatus!=='function'||typeof ensureCuaDriver!=='function')process.exit(1); if(typeof createCliAgent!=='function'||typeof connectCli!=='function'||listCliProviders().length!==6||listCliProviders().some(row=>row.id==='local'))process.exit(1); console.log('import-ok')"], { cwd: consumer, encoding: 'utf8' }).trim();
   assert.equal(imported, 'import-ok');
 } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
 console.log('PASS six-provider standalone Mini App CLI SDK tarball and process/browser boundary (Local LLM excluded)');

@@ -1,18 +1,20 @@
 {
   "name": "@cortex/miniapp-cli-sdk",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Connect a standalone desktop Mini App directly to a locally installed agent CLI without Cortex.",
   "keywords": [
-    "miniapp",
-    "codex",
-    "claude",
-    "muse",
     "antigravity",
+    "claude",
+    "cli",
+    "codex",
+    "computer-use",
+    "cua-driver",
+    "electron",
     "grok",
     "kimi",
-    "cli",
+    "miniapp",
+    "muse",
     "sdk",
-    "electron",
     "tauri"
   ],
   "license": "MIT",
@@ -34,7 +36,11 @@
       "types": "./browser.d.ts",
       "import": "./browser.mjs"
     },
-    "./sidecar": "./sidecar.mjs"
+    "./sidecar": "./sidecar.mjs",
+    "./computer-use": {
+      "types": "./computer-use.d.ts",
+      "import": "./computer-use.mjs"
+    }
   },
   "bin": {
     "miniapp-cli-sidecar": "./sidecar.mjs"
@@ -46,6 +52,13 @@
     "browser.mjs",
     "browser.d.ts",
     "sidecar.mjs",
+    "computer-use.mjs",
+    "computer-use.d.ts",
+    "computer-install.mjs",
+    "computer-driver.mjs",
+    "computer-broker.mjs",
+    "computer-mcp.mjs",
+    "cua-driver-descriptor.mjs",
     "README.md",
     "docs.html",
     "LICENSE"
@@ -54,9 +67,10 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test sdk.test.mjs && node scripts/check-version.mjs && node scripts/verify-package.mjs",
+    "test": "node --test sdk.test.mjs computer-use.test.mjs && node scripts/check-version.mjs && node scripts/verify-package.mjs",
     "verify:live": "MINIAPP_CLI_SDK_LIVE=1 MINIAPP_CLI_SDK_LIVE_PROVIDERS=codex node scripts/verify-live.mjs",
-    "verify:session-live": "MINIAPP_CLI_SDK_LIVE=1 MINIAPP_CLI_SDK_LIVE_PROVIDERS=codex MINIAPP_CLI_SDK_LIVE_PERSIST=1 node scripts/verify-live.mjs"
+    "verify:session-live": "MINIAPP_CLI_SDK_LIVE=1 MINIAPP_CLI_SDK_LIVE_PROVIDERS=codex MINIAPP_CLI_SDK_LIVE_PERSIST=1 node scripts/verify-live.mjs",
+    "verify:live:computer": "MINIAPP_CLI_SDK_LIVE_COMPUTER=1 MINIAPP_CLI_SDK_LIVE_PROVIDERS=codex node scripts/verify-live-computer.mjs"
   },
   "publishConfig": {
     "access": "public"

@@ -3,7 +3,7 @@
 Open `docs.html` for the self-contained developer and coding-agent reference.
 
 Standalone Mini Apps can call a locally installed agent CLI without launching
-or authenticating through Cortex. Version **0.4.0** provides one normalized
+or authenticating through Cortex. Version **0.5.0** provides one normalized
 contract for every Cortex CLI provider except Local LLM.
 
 | Provider | Native stream | Qualified authority | Ephemeral provider session |
@@ -104,6 +104,27 @@ Sidecar requests are:
 Events arrive as `{"id":"run-2","type":"event","event":{...}}`, followed by
 one `ok:true` result or bounded `ok:false` error.
 
+## Computer use (v0.5, native only)
+
+`@cortex/miniapp-cli-sdk/computer-use` installs a pinned, hash-verified
+`cua-driver` into your app's data folder; `createCliAgent({ computerUse })`
+then attaches one `computer_use` tool to Codex or Claude for the length of a
+run. The host owns every decision: which running apps, whether the AI may click
+and type (`mutation`), a native confirmation (`confirmMutation`), an indicator
+(`onActiveChange`) and the kill switch (`agent.stopComputer()`). The page can
+only call `stopComputer()`. See `docs.html` for the full contract.
+
+```js
+import { ensureCuaDriver } from '@cortex/miniapp-cli-sdk/computer-use';
+const install = await ensureCuaDriver({ dataDir });
+const agent = createCliAgent({ provider: 'codex', cwd, computerUse: {
+  install, dataDir, apps: [{ bundleId: 'com.apple.TextEdit' }], mutation: true } });
+```
+
+macOS Accessibility and Screen Recording are granted to your app, not to
+Cortex. Tauri sidecars receive the same grant through
+`MINIAPP_CLI_COMPUTER_USE` / `MINIAPP_CLI_COMPUTER_DATA_DIR`.
+
 ## Browser client
 
 `@cortex/miniapp-cli-sdk/browser` is Node-free. Give it an app-owned transport
@@ -126,7 +147,7 @@ bridge; its only optional coordination is the local Codex writer-lock handoff.
 This repository is the source of truth. Consumers pin one immutable tag:
 
 ```json
-"@cortex/miniapp-cli-sdk": "git+https://github.com/thisiscortex/cortex-miniapp-cli-sdk.git#v0.4.0"
+"@cortex/miniapp-cli-sdk": "git+https://github.com/thisiscortex/cortex-miniapp-cli-sdk.git#v0.5.0"
 ```
 
 To release: bump `package.json`, the version strings in `docs.html`, the

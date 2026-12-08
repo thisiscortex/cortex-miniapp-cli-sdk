@@ -114,6 +114,32 @@ function clientSessionId() {
   return randomUUID();
 }
 
+
+/** Codex reaches the computer-use relay through a per-run MCP server. The approval
+ * mode lets an `exec` turn (approval_policy "never") call it without a prompt:
+ * the host broker, not Codex, is what decides whether each action is allowed. */
+function codexComputerArgs(spec) {
+  if (!spec) return [];
+  const environment = Object.entries(spec.environment || {}).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(', ');
+  return [
+    '-c', `mcp_servers.computer_use.command=${JSON.stringify(spec.command)}`,
+    '-c', `mcp_servers.computer_use.args=${JSON.stringify(spec.args)}`,
+    ...(environment ? ['-c', `mcp_servers.computer_use.env={${environment}}`] : []),
+    '-c', 'mcp_servers.computer_use.startup_timeout_sec=20',
+    '-c', 'mcp_servers.computer_use.tool_timeout_sec=90',
+    '-c', 'mcp_servers.computer_use.default_tools_approval_mode="approve"',
+  ];
+}
+
+function claudeMcpConfig(spec) {
+  if (!spec) return '{"mcpServers":{}}';
+  return JSON.stringify({ mcpServers: { computer_use: {
+    command: spec.command, args: spec.args, ...(Object.keys(spec.environment || {}).length ? { env: spec.environment } : {}),
+  } } });
+}
+
+const COMPUTER_TOOL_KIND = 'computer_use';
+
 const codex = {
   id: 'codex',
   label: 'Codex',
@@ -121,17 +147,19 @@ const codex = {
   sandboxes: ['read-only', 'workspace-write'],
   ephemeral: true,
   persistentSessions: true,
+  computerUse: true,
   streaming: true,
   beforeRun({ sessionId, signal }) {
     return sessionId ? requestIdleCortexWriterRelease(sessionId, signal) : undefined;
   },
-  args({ sandbox, model, ignoreUserConfig, ephemeral, sessionId }) {
+  args({ sandbox, model, ignoreUserConfig, ephemeral, sessionId, computerUse }) {
     if (sessionId) {
       const args = ['exec', 'resume', '--json', '--skip-git-repo-check'];
       if (ignoreUserConfig) args.push('--ignore-user-config', '--ignore-rules');
       args.push(
         '-c', `sandbox_mode="${sandbox}"`,
         '-c', 'approval_policy="never"',
+        ...codexComputerArgs(computerUse),
       );
       if (model) args.push('--model', model);
       args.push(sessionId, '-');
@@ -142,6 +170,7 @@ const codex = {
     else args.push('--sandbox', 'read-only');
     if (ignoreUserConfig) args.push('--ignore-user-config', '--ignore-rules');
     if (ephemeral) args.push('--ephemeral');
+    args.push(...codexComputerArgs(computerUse));
     if (model) args.push('--model', model);
     args.push('-');
     return args;
@@ -179,7 +208,7 @@ const codex = {
       if (item.type === 'agent_message') {
         if (raw.type === 'item.started') startMessage(state, emit);
         else completeMessage(state, emit, typeof item.text === 'string' ? item.text : state.text);
-      } else emit(toolEvent(raw.type === 'item.started' ? 'started' : 'completed', item.type));
+      } else emit(toolEvent(raw.type === 'item.started' ? 'started' : 'completed', item.type === 'mcp_tool_call' && item.server === 'computer_use' ? COMPUTER_TOOL_KIND : item.type));
       return;
     }
     emit(providerEvent(raw.type));
@@ -193,15 +222,17 @@ const claude = {
   sandboxes: ['read-only', 'workspace-write'],
   ephemeral: true,
   persistentSessions: true,
+  computerUse: true,
   streaming: true,
-  args({ sandbox, model, ignoreUserConfig, ephemeral, sessionId }) {
+  args({ sandbox, model, ignoreUserConfig, ephemeral, sessionId, computerUse }) {
     const args = [
       '-p', ...(sessionId ? ['--resume', sessionId] : []),
       '--input-format', 'text', '--output-format', 'stream-json', '--verbose',
-      '--permission-prompts', 'none', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      '--permission-prompts', 'none', '--strict-mcp-config', '--mcp-config', claudeMcpConfig(computerUse),
       '--no-chrome', '--restricted', '--permission-mode', sandbox === 'read-only' ? 'plan' : 'acceptEdits',
       '--tools', sandbox === 'read-only' ? 'Read,Glob,Grep' : 'Read,Glob,Grep,Edit,Write',
     ];
+    if (computerUse) args.push('--allowedTools', 'mcp__computer_use__computer_use');
     if (ignoreUserConfig) args.push('--safe-mode');
     if (ephemeral) args.push('--no-session-persistence');
     if (model) args.push('--model', model);
@@ -219,7 +250,7 @@ const claude = {
     if (raw.type === 'assistant') {
       const content = Array.isArray(raw.message?.content) ? raw.message.content : [];
       const text = textContent(content.filter(part => part?.type === 'text'));
-      for (const part of content) if (part?.type === 'tool_use') emit(toolEvent('started', part.name || 'tool'));
+      for (const part of content) if (part?.type === 'tool_use') emit(toolEvent('started', part.name === 'mcp__computer_use__computer_use' ? COMPUTER_TOOL_KIND : part.name || 'tool'));
       if (text) completeMessage(state, emit, text);
       return;
     }
@@ -246,6 +277,7 @@ const meta = {
   sandboxes: ['read-only'],
   ephemeral: true,
   persistentSessions: true,
+  computerUse: false,
   streaming: true,
   newSessionId: clientSessionId,
   prepare({ prompt, model, ephemeral, sessionId }) {
@@ -305,6 +337,7 @@ const antigravity = {
   sandboxes: ['read-only'],
   ephemeral: false,
   persistentSessions: true,
+  computerUse: false,
   streaming: true,
   validatePrompt(prompt) {
     if (/^\s*\//.test(prompt)) {
@@ -370,6 +403,7 @@ const grok = {
   sandboxes: ['read-only', 'workspace-write'],
   ephemeral: false,
   persistentSessions: true,
+  computerUse: false,
   streaming: true,
   newSessionId: clientSessionId,
   environment() {
@@ -456,6 +490,7 @@ const kimi = {
   sandboxes: ['read-only'],
   ephemeral: false,
   persistentSessions: true,
+  computerUse: false,
   streaming: true,
   validatePrompt(prompt) {
     if (/^\s*\//.test(prompt)) {
@@ -523,6 +558,7 @@ export function providerCatalog() {
       ephemeral: adapter.ephemeral,
       persistentSessions: adapter.persistentSessions,
       streaming: adapter.streaming,
+      computerUse: adapter.computerUse,
     });
   });
 }

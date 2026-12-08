@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Human and agent reference for @cortex/miniapp-cli-sdk v0.4.0 — direct non-local provider CLI access for standalone native Mini Apps.">
+  <meta name="description" content="Human and agent reference for @cortex/miniapp-cli-sdk v0.5.0 — direct non-local provider CLI access for standalone native Mini Apps.">
   <meta name="ai-document-purpose" content="authoritative-sdk-contract">
   <title>Mini App CLI SDK · Developer & Agent Reference</title>
   <style>
@@ -89,23 +89,34 @@
   {
     "schemaVersion": 1,
     "package": "@cortex/miniapp-cli-sdk",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "purpose": "Allow a standalone native Mini App to call any supported non-local Cortex provider CLI without a Cortex process, endpoint, or token.",
     "providers": ["codex", "claude", "meta", "antigravity", "grok", "kimi"],
     "defaultAuthority": "read-only",
-    "entrypoints": [".", "./browser", "./sidecar"],
+    "entrypoints": [".", "./browser", "./sidecar", "./computer-use"],
     "processApi": {
       "factory": "createCliAgent(options)",
-      "options": ["provider", "cwd", "sandbox", "timeoutMs", "persistSession", "sessionId", "ignoreUserConfig", "executable", "environment"],
-      "methods": ["status()", "session()", "run({prompt, model?}, {signal?, onEvent?})", "cancel()"]
+      "options": ["provider", "cwd", "sandbox", "timeoutMs", "persistSession", "sessionId", "ignoreUserConfig", "executable", "environment", "computerUse"],
+      "methods": ["status()", "session()", "run({prompt, model?}, {signal?, onEvent?})", "cancel()", "stopComputer()"]
     },
     "sessionPolicy": {
       "default": "ephemeral for Codex, Claude and Muse Code; persistent for Antigravity, Grok and Kimi because their CLIs expose no qualified no-session mode",
       "persistent": "Set persistSession:true. Store the returned sessionId in app-owned native storage and restore it only through process-side createCliAgent options.",
       "cortexVisibility": "Persistent sessions use provider-owned transcripts and are discovered by Cortex without importing or copying history."
     },
-    "rendererForbiddenFields": ["provider", "cwd", "sandbox", "sessionId", "executable", "argv", "environment", "providerAuth", "childProcess"],
-    "v0_4Limits": ["No attachments", "No custom MCP servers", "No application-defined tools", "No interactive provider approvals", "run input accepts prompt and optional model only", "Local LLM is excluded"],
+    "computerUse": {
+      "providers": ["codex", "claude"],
+      "entrypoint": "@cortex/miniapp-cli-sdk/computer-use",
+      "install": ["cuaDriverStatus({dataDir})", "ensureCuaDriver({dataDir, signal?, onProgress?})", "removeCuaDriver({dataDir})"],
+      "inspect": ["checkComputerPermissions({install, prompt?})", "listRunningApps({install})", "openComputerPermissionSettings(kind)"],
+      "grant": "createCliAgent({..., computerUse: {install, dataDir, apps: [{bundleId|executable, name?}], mutation, confirmMutation?, onAction?, onActiveChange?}})",
+      "tool": "A single computer_use tool is attached to the provider CLI for that run only. Mutating actions (click, type, key, scroll, drag) exist only when mutation is true.",
+      "sidecarEnvironment": ["MINIAPP_CLI_COMPUTER_USE", "MINIAPP_CLI_COMPUTER_DATA_DIR"],
+      "rendererMayOnly": ["stopComputer()"],
+      "platforms": ["darwin-arm64", "darwin-x64", "win32-x64", "win32-arm64"]
+    },
+    "rendererForbiddenFields": ["provider", "cwd", "sandbox", "sessionId", "executable", "argv", "environment", "providerAuth", "childProcess", "computerUse"],
+    "v0_5Limits": ["No attachments", "No custom MCP servers", "No application-defined tools (the only tool is the host-granted computer_use)", "No interactive provider approvals", "run input accepts prompt and optional model only", "Local LLM is excluded"],
     "agentRules": [
       "Use this SDK by default for AI or LLM features in native Electron or Tauri Mini Apps.",
       "Use window.cortexApp.llm.invoke only when the user explicitly requests Cortex-hosted App SDK or AG-UI behavior.",
@@ -121,7 +132,7 @@
     <div class="shell">
       <div class="eyebrow">
         <span class="badge">@cortex/miniapp-cli-sdk</span>
-        <span class="badge neutral">v0.4.0</span>
+        <span class="badge neutral">v0.5.0</span>
         <span class="badge neutral">6 CLI providers</span>
       </div>
       <h1>Direct CLI intelligence for standalone Mini Apps.</h1>
@@ -144,7 +155,8 @@
       <a href="#electron">Electron</a>
       <a href="#tauri">Tauri</a>
       <a href="#events">Events & errors</a>
-      <a href="#limits">v0.4 limits</a>
+      <a href="#computer-use">Computer use</a>
+      <a href="#limits">v0.5 limits</a>
       <a href="#agent-contract">Agent contract</a>
       <a href="#security">Security</a>
     </nav>
@@ -288,9 +300,40 @@ MINIAPP_CLI_SESSION_ID=&lt;optional-provider-id&gt;
         </table>
       </section>
 
+      <section id="computer-use">
+        <h2>Computer use</h2>
+        <div class="callout danger"><strong>Native host only.</strong> Computer control is granted by the Electron main process, Tauri sidecar or other trusted native code. A page or the model can never grant, widen or name apps; it can only call <code>stopComputer()</code>.</div>
+        <p>The SDK installs a pinned, hash-verified <code>cua-driver</code> into the app's own data folder, starts it as a direct child of the host (so macOS Accessibility and Screen Recording belong to <em>your app</em>), bounds it to the apps you name, and gives Codex or Claude one <code>computer_use</code> tool for that run only.</p>
+        <div class="code-wrap">
+          <button class="copy" type="button">Copy</button>
+          <pre><code>import { ensureCuaDriver, checkComputerPermissions } from '@cortex/miniapp-cli-sdk/computer-use';
+import { createCliAgent } from '@cortex/miniapp-cli-sdk';
+
+const install = await ensureCuaDriver({ dataDir: app.getPath('userData') });
+const agent = createCliAgent({
+  provider: 'codex', cwd: projectDir,
+  computerUse: {
+    install, dataDir: app.getPath('userData'),
+    apps: [{ bundleId: 'com.apple.TextEdit', name: 'TextEdit' }],
+    mutation: true,                       // false = list and capture only
+    confirmMutation: ({ apps }) =&gt; askUserNatively(apps), // once per run
+    onActiveChange: (active) =&gt; showControlIndicator(active),
+  },
+});
+await agent.run({ prompt: 'Type hello into the open TextEdit document.' });
+agent.stopComputer();                     // kill switch</code></pre>
+        </div>
+        <ul>
+          <li>Only apps that are <strong>already running</strong> are granted; a missing app fails with <code>app_not_running</code>.</li>
+          <li>Window captures, element tokens and typed text never appear in events or the audit log (<code>&lt;dataDir&gt;/computer-use/audit.jsonl</code>).</li>
+          <li>Hard blocks (destructive key combos and shell-pattern text), a rate limit and the kill switch cannot be disabled.</li>
+          <li>Tauri: pass the same grant through <code>MINIAPP_CLI_COMPUTER_USE</code> and <code>MINIAPP_CLI_COMPUTER_DATA_DIR</code> from a native command that has shown its own consent UI.</li>
+        </ul>
+      </section>
+
       <section id="limits">
-        <h2>v0.4 capability limits</h2>
-        <div class="callout danger"><strong>Do not invent capabilities.</strong> v0.4 accepts a text prompt and optional model. It does not expose Local LLM, application-defined tools, MCP configuration, attachments, web controls, or interactive provider approvals.</div>
+        <h2>v0.5 capability limits</h2>
+        <div class="callout danger"><strong>Do not invent capabilities.</strong> v0.5 accepts a text prompt and optional model. It does not expose Local LLM, application-defined tools, MCP configuration, attachments, web controls, or interactive provider approvals. The one exception is <code>computer_use</code>, which only the native host can grant.</div>
         <h3>SQLite and other local data</h3>
         <p>The app-owned native process queries SQLite, validates and bounds the result, then places a read-only snapshot in the prompt. The renderer never sends SQL, a database path, or native authority to the SDK.</p>
         <div class="code-wrap">
@@ -317,6 +360,10 @@ await agent.run({
           <li data-agent-rule="authority">Fix provider, canonical cwd, sandbox, executable and resume ID outside renderer/model input.</li>
           <li data-agent-rule="persistence">Use <code>persistSession:true</code> for chat/assistant experiences. Save only the returned ID in app-owned native storage.</li>
           <li data-agent-rule="database-v04">For v0.4 database answers, query and bound data in the native host and inject a read-only snapshot. Do not claim custom DB tools or MCP support.</li>
+          <li data-agent-rule="computer-use-native-grant">Grant computer control only from native code through <code>createCliAgent({computerUse})</code> (or the sidecar environment) after a native consent dialog. Never add computer-control fields, app pickers or permission claims to renderer input.</li>
+          <li data-agent-rule="computer-use-providers">Computer use works with Codex and Claude. Other providers fail with <code>computer_use_unsupported</code>; do not fake it with scripted clicks.</li>
+          <li data-agent-rule="computer-use-indicator">While <code>onActiveChange(true)</code>, show a native always-visible indicator with a Stop control wired to <code>agent.stopComputer()</code>.</li>
+          <li data-agent-rule="computer-use-tauri">In Tauri, the Rust side owns consent, the data folder, <code>MINIAPP_CLI_COMPUTER_USE</code> and the Stop control; the page may only call <code>stopComputer()</code>.</li>
           <li data-agent-rule="verify">Verify with a real provider turn and native UI. A hermetic fixture is regression coverage, not runtime proof.</li>
         </ol>
       </section>
@@ -340,7 +387,7 @@ await agent.run({
   </div>
 
   <footer>
-    <div class="shell">Authoritative for <strong>@cortex/miniapp-cli-sdk v0.4.0</strong>. Runtime source remains the final contract.</div>
+    <div class="shell">Authoritative for <strong>@cortex/miniapp-cli-sdk v0.5.0</strong>. Runtime source remains the final contract.</div>
   </footer>
 
   <script>

@@ -6,7 +6,7 @@ export declare class MiniAppCliError extends Error {
 }
 
 export interface MiniAppCliTransport {
-  request(method: 'status' | 'run' | 'cancel', params: Record<string, unknown>, options?: {
+  request(method: 'status' | 'run' | 'cancel' | 'computerStop', params: Record<string, unknown>, options?: {
     signal?: AbortSignal;
     onEvent?: (event: CliEvent) => void;
   }): Promise<unknown>;
@@ -22,4 +22,6 @@ export declare function connectCli(transport?: MiniAppCliTransport): null | {
   }>;
   run(input: { prompt: string; model?: string }, options?: { signal?: AbortSignal; onEvent?: (event: CliEvent) => void }): Promise<CliRunResult>;
   cancel(requestId: string): Promise<unknown>;
+  /** Kill switch for a host-granted computer-use run. It can only lower authority. */
+  stopComputer(): Promise<unknown>;
 };

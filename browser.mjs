@@ -32,6 +32,8 @@ export function connectCli(transport = globalThis.miniAppCli) {
     status: () => request('status', {}),
     run: (input, options = {}) => request('run', runInput(input), options),
     cancel: requestId => request('cancel', { requestId }),
+    /** Lowers authority only: stops any computer control that is running. It can never grant any. */
+    stopComputer: () => request('computerStop', {}),
   });
 }
 
