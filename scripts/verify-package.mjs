@@ -45,7 +45,8 @@ for (const provider of ['codex', 'claude', 'meta', 'antigravity', 'grok', 'kimi'
 }
 assert.doesNotMatch(adapters, /id: 'local'/);
 assert.match(adapters, /sandbox === 'workspace-write'.*--approve-for-me/s);
-assert.match(adapters, /'--restricted'.*'acceptEdits'/s);
+assert.match(adapters, /'--restricted', '--permission-mode', claudePermissionMode\(/);
+assert.match(adapters, /function claudePermissionMode[\s\S]*'acceptEdits'[\s\S]*'plan'/);
 assert.match(adapters, /miniapp-cli-muse-prompt/);
 assert.match(adapters, /'--input-format', 'stream-json'.*'--mode', 'plan'/s);
 assert.match(adapters, /miniapp-cli-grok-prompt/);

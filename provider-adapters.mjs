@@ -215,6 +215,15 @@ const codex = {
   },
 };
 
+/** Plan mode lists an MCP tool but denies every call to it (verified live against the
+ * claude CLI), so a computer-use run leaves plan mode. Nothing widens: --tools still offers
+ * only Read/Glob/Grep (plus Edit/Write when writable) and the one allowed MCP tool, and
+ * --permission-prompts none denies anything else. */
+function claudePermissionMode(sandbox, computerUse) {
+  if (sandbox !== 'read-only') return 'acceptEdits';
+  return computerUse ? 'default' : 'plan';
+}
+
 const claude = {
   id: 'claude',
   label: 'Claude',
@@ -229,11 +238,13 @@ const claude = {
       '-p', ...(sessionId ? ['--resume', sessionId] : []),
       '--input-format', 'text', '--output-format', 'stream-json', '--verbose',
       '--permission-prompts', 'none', '--strict-mcp-config', '--mcp-config', claudeMcpConfig(computerUse),
-      '--no-chrome', '--restricted', '--permission-mode', sandbox === 'read-only' ? 'plan' : 'acceptEdits',
+      '--no-chrome', '--restricted', '--permission-mode', claudePermissionMode(sandbox, computerUse),
       '--tools', sandbox === 'read-only' ? 'Read,Glob,Grep' : 'Read,Glob,Grep,Edit,Write',
     ];
     if (computerUse) args.push('--allowedTools', 'mcp__computer_use__computer_use');
-    if (ignoreUserConfig) args.push('--safe-mode');
+    // --safe-mode also drops the run's own --mcp-config server (verified live), so a
+    // computer-use run ignores user settings/hooks/commands with narrower flags instead.
+    if (ignoreUserConfig) args.push(...(computerUse ? ['--setting-sources=', '--disable-slash-commands'] : ['--safe-mode']));
     if (ephemeral) args.push('--no-session-persistence');
     if (model) args.push('--model', model);
     return args;

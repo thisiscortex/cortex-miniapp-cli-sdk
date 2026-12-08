@@ -3,6 +3,18 @@
 Versions follow semver (0.x: a minor bump may break; the CHANGELOG says so).
 A published tag is immutable. Cortex pins exactly one tag.
 
+## 0.5.1
+
+Fixes Claude computer use (found by a live packaged-app run; 0.5.0 attached the tool
+but Claude could not call it). Codex was unaffected.
+
+- Claude read-only runs with computer use no longer use `--permission-mode plan`, which
+  lists the MCP tool but denies every call. They use `default`; `--tools` still offers
+  only Read/Glob/Grep and `--allowedTools` only the one `computer_use` tool.
+- Claude computer-use runs no longer pass `--safe-mode`, which dropped the run's own MCP
+  server. They pass `--setting-sources=` and `--disable-slash-commands` with
+  `--strict-mcp-config` instead. Runs without computer use are unchanged.
+
 ## 0.5.0
 
 Computer use (additive; no existing export or event changed).

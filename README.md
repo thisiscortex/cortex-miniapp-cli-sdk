@@ -3,7 +3,7 @@
 Open `docs.html` for the self-contained developer and coding-agent reference.
 
 Standalone Mini Apps can call a locally installed agent CLI without launching
-or authenticating through Cortex. Version **0.5.0** provides one normalized
+or authenticating through Cortex. Version **0.5.1** provides one normalized
 contract for every Cortex CLI provider except Local LLM.
 
 | Provider | Native stream | Qualified authority | Ephemeral provider session |
@@ -147,7 +147,7 @@ bridge; its only optional coordination is the local Codex writer-lock handoff.
 This repository is the source of truth. Consumers pin one immutable tag:
 
 ```json
-"@cortex/miniapp-cli-sdk": "git+https://github.com/thisiscortex/cortex-miniapp-cli-sdk.git#v0.5.0"
+"@cortex/miniapp-cli-sdk": "git+https://github.com/thisiscortex/cortex-miniapp-cli-sdk.git#v0.5.1"
 ```
 
 To release: bump `package.json`, the version strings in `docs.html`, the

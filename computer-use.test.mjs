@@ -10,6 +10,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { CliSdkError, createCliAgent, listCliProviders } from './index.mjs';
+import { providerAdapter } from './provider-adapters.mjs';
 import { connectCli } from './browser.mjs';
 import { ComputerBroker, DESTRUCTIVE_KEY_COMBOS, isDestructiveKeyCombo, isDestructiveTypedText } from './computer-broker.mjs';
 import { McpStdioClient, renderSessionPolicy } from './computer-driver.mjs';
@@ -590,4 +591,23 @@ test('the sidecar takes the computer grant only from the host environment', asyn
     const stop = await ask({ id: 'c', method: 'computerStop', params: {} });
     assert.equal(stop.ok, true);
   } finally { child.kill(); }
+});
+
+test('claude leaves plan mode for computer use (plan mode denies MCP calls) without widening tools', () => {
+  const spec = { command: 'node', args: ['relay.mjs'], environment: {} };
+  const mode = (args) => args[args.indexOf('--permission-mode') + 1];
+  const tools = (args) => args[args.indexOf('--tools') + 1];
+  const adapter = providerAdapter('claude');
+  const readOnly = adapter.args({ sandbox: 'read-only' });
+  assert.equal(mode(readOnly), 'plan');
+  const computer = adapter.args({ sandbox: 'read-only', computerUse: spec });
+  assert.equal(mode(computer), 'default');
+  assert.equal(tools(computer), 'Read,Glob,Grep');
+  assert.ok(computer.includes('--strict-mcp-config') && computer.includes('--permission-prompts'));
+  assert.equal(computer[computer.indexOf('--allowedTools') + 1], 'mcp__computer_use__computer_use');
+  assert.equal(mode(adapter.args({ sandbox: 'workspace-write', computerUse: spec })), 'acceptEdits');
+  const isolated = adapter.args({ sandbox: 'read-only', computerUse: spec, ignoreUserConfig: true });
+  assert.ok(!isolated.includes('--safe-mode'), '--safe-mode drops the MCP server');
+  assert.ok(isolated.includes('--setting-sources=') && isolated.includes('--disable-slash-commands') && isolated.includes('--strict-mcp-config'));
+  assert.ok(adapter.args({ sandbox: 'read-only', ignoreUserConfig: true }).includes('--safe-mode'));
 });
