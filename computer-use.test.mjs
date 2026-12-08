@@ -13,7 +13,7 @@ import { CliSdkError, createCliAgent, listCliProviders } from './index.mjs';
 import { providerAdapter } from './provider-adapters.mjs';
 import { connectCli } from './browser.mjs';
 import { ComputerBroker, DESTRUCTIVE_KEY_COMBOS, isDestructiveKeyCombo, isDestructiveTypedText } from './computer-broker.mjs';
-import { McpStdioClient, renderSessionPolicy } from './computer-driver.mjs';
+import { McpStdioClient, matchGrantedApps, renderSessionPolicy } from './computer-driver.mjs';
 import { currentCuaTarget, cuaDriverStatus, ensureCuaDriver, extractTarGz, extractZip, verifyInstalledExecutable } from './computer-install.mjs';
 import { writeCliExecutable } from './scripts/test-cli-executable.mjs';
 
@@ -610,4 +610,16 @@ test('claude leaves plan mode for computer use (plan mode denies MCP calls) with
   assert.ok(!isolated.includes('--safe-mode'), '--safe-mode drops the MCP server');
   assert.ok(isolated.includes('--setting-sources=') && isolated.includes('--disable-slash-commands') && isolated.includes('--strict-mcp-config'));
   assert.ok(adapter.args({ sandbox: 'read-only', ignoreUserConfig: true }).includes('--safe-mode'));
+});
+
+test('Windows grants match a driver entry that lists only a process name', () => {
+  const running = [
+    { name: 'Notepad.exe', pid: 10 },
+    { name: 'Electron', executable: 'C:/apps/electron.exe', pid: 11 },
+  ];
+  const notepad = { executable: 'C:/Program Files/WindowsApps/Microsoft.WindowsNotepad_1/Notepad/Notepad.exe', name: 'Notepad' };
+  assert.deepEqual(matchGrantedApps([notepad], running, 'win32').matched[0].pids, [10]);
+  // Elsewhere, and for an entry that reports its own path, a name never grants access.
+  assert.equal(matchGrantedApps([notepad], running, 'darwin').missing.length, 1);
+  assert.equal(matchGrantedApps([{ executable: 'D:/other/Electron.exe', name: 'Electron' }], running, 'win32').missing.length, 1);
 });

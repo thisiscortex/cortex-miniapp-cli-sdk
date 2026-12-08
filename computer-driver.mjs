@@ -191,13 +191,22 @@ export async function checkComputerPermissions({ install, prompt = false } = {})
   return { platform: process.platform, accessibility, screenRecording, ready };
 }
 
+/** The Windows driver lists packaged apps and other apps without a launch path by process
+ *  name only (for example "Notepad.exe"). Such an entry matches a granted executable with
+ *  the same file name; an entry that does report a path or bundle id is never matched by name. */
+function sameWindowsProcessName(app, entry, platform) {
+  if (platform !== 'win32' || !app.executable || entry.executable || entry.bundleId || !entry.name) return false;
+  return path.win32.basename(app.executable).toLowerCase() === entry.name.toLowerCase();
+}
+
 /** Which running processes does a grant entry refer to? */
-export function matchGrantedApps(apps, running) {
+export function matchGrantedApps(apps, running, platform = process.platform) {
   const matched = [];
   const missing = [];
   for (const app of apps) {
     const pids = running.filter((entry) => (app.bundleId && entry.bundleId === app.bundleId)
-      || (app.executable && entry.executable && path.resolve(entry.executable) === path.resolve(app.executable))).map((entry) => entry.pid);
+      || (app.executable && entry.executable && path.resolve(entry.executable) === path.resolve(app.executable))
+      || sameWindowsProcessName(app, entry, platform)).map((entry) => entry.pid);
     if (pids.length === 0) missing.push(app); else matched.push({ ...app, pids });
   }
   return { matched, missing };

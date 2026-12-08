@@ -3,6 +3,13 @@
 Versions follow semver (0.x: a minor bump may break; the CHANGELOG says so).
 A published tag is immutable. Cortex pins exactly one tag.
 
+## Unreleased
+
+- Windows: a granted app now matches a running app the driver lists by process name only
+  (packaged apps such as Notepad, or apps without a launch path), by executable file name.
+  Before, such grants always failed with `app_not_running`. An entry that reports its own
+  path or bundle id is still matched only by that.
+
 ## 0.5.1
 
 Fixes Claude computer use (found by a live packaged-app run; 0.5.0 attached the tool
