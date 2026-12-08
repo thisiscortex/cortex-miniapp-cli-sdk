@@ -21,7 +21,7 @@ const FAKE_DRIVER = fs.readFileSync(path.join(here, 'scripts', 'fake-cua-driver.
 const RELAY = path.join(here, 'computer-mcp.mjs');
 const temporaryRoots = [];
 const temp = (prefix) => { const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${prefix}-`))); temporaryRoots.push(directory); return directory; };
-test.after(() => { for (const directory of temporaryRoots) fs.rmSync(directory, { recursive: true, force: true }); });
+test.after(() => { for (const directory of temporaryRoots) { try { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* Windows may hold a handle briefly; the OS temp dir is cleaned later. */ } } });
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
